@@ -1,0 +1,59 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build release APK
+        env:
+          LM_KEYSTORE_B64: ${{ secrets.LM_KEYSTORE_B64 }}
+          LM_KEYSTORE_PASSWORD: ${{ secrets.LM_KEYSTORE_PASSWORD }}
+          LM_KEY_ALIAS: ${{ secrets.LM_KEY_ALIAS }}
+          LM_KEY_PASSWORD: ${{ secrets.LM_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ -n "$LM_KEYSTORE_B64" ]; then
+            echo "$LM_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export LM_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            echo "Signing with the release key."
+          else
+            echo "::warning::No LM_KEYSTORE_B64 secret: building with a throwaway debug key. Updates will not install over each other."
+          fi
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lidarr-mobile-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output
+          path: |
+            app/build/reports/tests/
+            app/build/screenshots/
+          if-no-files-found: ignore

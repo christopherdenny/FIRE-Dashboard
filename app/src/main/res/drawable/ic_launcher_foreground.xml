@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A record with a download arrow. Everything sits inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#2ECC71" android:strokeWidth="5" android:fillColor="#1C2330"
+        android:pathData="M54,27 A27,27 0 1,1 53.99,27 Z" />
+    <path android:strokeColor="#3A465A" android:strokeWidth="1.5"
+        android:pathData="M54,35 A19,19 0 1,1 53.99,35 Z" />
+    <path android:strokeColor="#EBF0F5" android:strokeWidth="5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M54,43 L54,64 M45,56 L54,65 L63,56" />
+</vector>
