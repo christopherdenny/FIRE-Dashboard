@@ -49,7 +49,7 @@ To build locally: `./gradlew testDebugUnitTest assembleRelease`. The tests run t
 ## 3. Connect
 
 1. Copy `app-release.apk` to the phone and open it. Allow "Install unknown apps" when Android asks.
-2. Enter the Lidarr address. Include the URL base if you use one, such as `https://media.example.com/lidarr`.
+2. Enter the Lidarr address. If Lidarr has a URL base (such as `/lidarr`), the app finds it for you.
 3. Enter the API key from **Settings → General → Security** in Lidarr, then tap **Test and save**. Nothing is saved unless Lidarr answers.
 
 Away from home, use Tailscale (`http://100.x.y.z:8686`), or a Cloudflare tunnel with Access in front of it. For Access, create a service token, add a **Service Auth** policy for it, and enter its ID and secret in the app. Cloudflare cuts requests off after about 100 seconds, so **Choose a release** can fail there if your indexers are slow.

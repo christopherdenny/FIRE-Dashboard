@@ -22,7 +22,6 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,7 +35,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class LidarrException(message: String) : IOException(message)
+open class LidarrException(message: String) : IOException(message)
+
+/** The server answered with a redirect, which is never followed. [to] is where it pointed. */
+class RedirectException(val to: HttpUrl?, message: String) : LidarrException(message)
 
 /** What to do with a new artist. [monitor] is one of Lidarr's MonitorTypes, e.g. all, future, latest, none. */
 data class AddChoices(
@@ -215,7 +217,7 @@ class LidarrClient(private val cfg: Config) {
         return withContext(Dispatchers.IO) {
             val (code, text) = try {
                 (if (slow) SLOW else HTTP).newCall(req).await().use { resp ->
-                    if (resp.isRedirect) throw LidarrException(redirectMessage(resp))
+                    if (resp.isRedirect) throw redirected(resp)
                     resp.code to (resp.body?.string() ?: "")
                 }
             } catch (e: LidarrException) {
@@ -227,11 +229,15 @@ class LidarrClient(private val cfg: Config) {
         }
     }
 
-    private fun redirectMessage(resp: Response): String {
-        val to = resp.header("Location")?.toHttpUrlOrNull()?.host ?: "another page"
-        return if (to.endsWith("cloudflareaccess.com"))
-            "Cloudflare Access blocked the request (sent to its login page). Check the service token and the Service Auth policy."
-        else "The server redirected to $to. Check the address: http vs https, and the URL base (such as /lidarr) if you use one."
+    private fun redirected(resp: Response): RedirectException {
+        val to = resp.header("Location")?.let { resp.request.url.resolve(it) }
+        return RedirectException(to, when {
+            to == null -> "The server sent a redirect without saying where to."
+            to.host.endsWith("cloudflareaccess.com") ->
+                "Cloudflare Access blocked the request (sent to its login page). Check the service token and the Service Auth policy."
+            else -> "The server redirected to ${to.newBuilder().query(null).build()}. Check the address: http vs https, " +
+                "and the URL base (Settings → General in Lidarr) if you use one."
+        })
     }
 
     private fun networkMessage(e: IOException): String = when (e) {
@@ -281,6 +287,34 @@ class LidarrClient(private val cfg: Config) {
 
     companion object {
         const val PAGE = 50
+
+        /**
+         * Checks that [cfg] reaches a Lidarr, and returns the settings that worked. When Lidarr has a URL
+         * base and the address lacks it, Lidarr redirects /api/... to /base/api/... on the same server,
+         * which says what the base is.
+         */
+        suspend fun connect(cfg: Config): Pair<Config, SystemStatus> {
+            val (used, status) = try {
+                cfg to LidarrClient(cfg).status()
+            } catch (e: RedirectException) {
+                val fixed = withUrlBase(cfg, e.to) ?: throw e
+                fixed to LidarrClient(fixed).status()
+            }
+            if (status.appName != "Lidarr") {
+                throw LidarrException("That address is ${status.appName.ifBlank { "something else" }}, not Lidarr.")
+            }
+            return used to status
+        }
+
+        private fun withUrlBase(cfg: Config, to: HttpUrl?): Config? {
+            val base = Address.parse(cfg.baseUrl)
+            if (to == null || !Address.sameServer(base, to) || !to.encodedPath.endsWith(STATUS_PATH)) return null
+            val path = to.encodedPath.removeSuffix(STATUS_PATH)
+            if (path == base.encodedPath.trimEnd('/')) return null
+            return cfg.copy(baseUrl = base.newBuilder().encodedPath(path.ifEmpty { "/" }).build().toString().trimEnd('/'))
+        }
+
+        private const val STATUS_PATH = "/api/v1/system/status"
         private val JSON_TYPE = "application/json".toMediaType()
         val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 

@@ -135,6 +135,32 @@ class ClientTest {
         other.shutdown()
     }
 
+    private fun redirect(to: String) = server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", to))
+
+    @Test fun `a missing url base is found from lidarr's redirect`() = runBlocking {
+        redirect("/lidarr/api/v1/system/status")
+        answer("""{"appName":"Lidarr","version":"3"}""")
+        val root = "http://127.0.0.1:${server.port}"
+        val (used, status) = LidarrClient.connect(cfg.copy(baseUrl = root))
+        assertEquals("$root/lidarr", used.baseUrl)
+        assertEquals("3", status.version)
+        assertEquals("/api/v1/system/status", server.takeRequest().path)
+        assertEquals("/lidarr/api/v1/system/status", server.takeRequest().path)
+    }
+
+    @Test fun `connecting does not follow other redirects`() {
+        val root = cfg.copy(baseUrl = "http://127.0.0.1:${server.port}")
+        redirect("/login?returnUrl=x")
+        assertTrue(failure { LidarrClient.connect(root) }.contains("/login."))
+        redirect("https://elsewhere.example/lidarr/api/v1/system/status")
+        assertTrue(failure { LidarrClient.connect(root) }.contains("elsewhere.example"))
+        redirect("/api/v1/system/status")   // to itself
+        failure { LidarrClient.connect(root) }
+        answer("""{"appName":"Sonarr"}""")
+        assertEquals("That address is Sonarr, not Lidarr.", failure { LidarrClient.connect(root) })
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun `covers carry credentials to lidarr only`() {
         Images.config = cfg
         val other = MockWebServer().apply { start(); enqueue(MockResponse()) }

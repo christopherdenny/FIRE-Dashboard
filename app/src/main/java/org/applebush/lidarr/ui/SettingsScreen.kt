@@ -123,10 +123,9 @@ fun SettingsScreen(vm: AppViewModel) {
                         if (cfg.apiKey.isBlank()) throw LidarrException("Enter the API key.")
                         if (cfg.cfClientId.isNotBlank() && cfg.cfClientSecret.isBlank()) throw LidarrException("Enter the Cloudflare client secret too.")
                         // Prove it works before saving anything.
-                        val s = LidarrClient(cfg).status()
-                        if (s.appName != "Lidarr") throw LidarrException("That address is ${s.appName.ifBlank { "something else" }}, not Lidarr.")
-                        vm.store.saveConfig(cfg)
-                        vm.use(cfg)
+                        val (works, s) = LidarrClient.connect(cfg)
+                        vm.store.saveConfig(works)
+                        vm.use(works)
                         vm.say("Connected to Lidarr ${s.version}")
                     } catch (e: CancellationException) {
                         throw e
